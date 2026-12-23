@@ -1,25 +1,11 @@
 from uuid import uuid4
 
-import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
 
-from app.database import engine, get_db
+from app.database import get_db
 from app.main import app
 from app.models.organization import Organization
-
-
-@pytest.fixture
-def db():
-    # Keep even successful registration commits inside a test-only transaction.
-    with engine.connect() as connection:
-        transaction = connection.begin()
-        try:
-            with Session(connection, join_transaction_mode="create_savepoint") as session:
-                yield session
-        finally:
-            transaction.rollback()
 
 
 def test_registration_and_duplicate_race(db, monkeypatch):
