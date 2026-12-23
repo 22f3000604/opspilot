@@ -1,8 +1,109 @@
 @import "tailwindcss";
+@import "@fontsource-variable/geist";
 
-body {
-  margin: 0;
-  background-color: #09090b;
+:root {
+  font-family: "Geist Variable", sans-serif;
+  color-scheme: dark;
   color: #fafafa;
-  font-family: Arial, sans-serif;
+  background: #09090b;
 }
+
+button { cursor: pointer; }
+button:focus-visible { outline: 2px solid #c4b5fd; outline-offset: 3px; }
+
+/* Page and branding */
+.login-page {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 32px 24px;
+  background: radial-gradient(ellipse at 50% 0%, #7c3aed15, transparent 55%);
+}
+
+.login {
+  width: min(100%, 380px);
+  text-align: center;
+  font-size: 14px;
+}
+
+.brand, .brand-icon, .sign-in, .toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.brand {
+  margin-bottom: 0;
+  font-size: 23px;
+  font-weight: 650;
+  letter-spacing: -0.04em;
+}
+
+.brand-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: #7c3aed;
+  box-shadow: inset 0 1px 1px #ffffff50, 0 0 28px #7c3aed38;
+}
+
+.login h1 {
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+}
+
+.login p { color: #a1a1aa; margin-top: 6px; }
+
+/* Form fields */
+.login form { margin: 32px 0 24px; text-align: left; }
+.login label { font-weight: 500; }
+
+.field {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding-left: 14px;
+  margin: 8px 0 20px;
+  color: #93939f;
+  background: #141417;
+  border: 1px solid #303036;
+  border-radius: 9px;
+}
+
+.field:focus-within {
+  border-color: #8b5cf6;
+  box-shadow: 0 0 0 3px #8b5cf626;
+}
+
+.field input {
+  flex: 1;
+  min-width: 0;
+  height: 46px;
+  color: #fafafa;
+  outline: none;
+}
+
+.field input::placeholder { color: #858590; }
+.toggle { width: 44px; height: 44px; }
+.toggle:hover { color: white; }
+
+/* Actions */
+.sign-in {
+  width: 100%;
+  margin-top: 26px;
+  padding: 13px;
+  border-radius: 9px;
+  background: #7436df;
+  font-weight: 600;
+  box-shadow: inset 0 1px 1px #ffffff35;
+}
+
+.sign-in:hover { background: #8145ed; }
+.sign-up { color: #b59aff; font-weight: 500; }
+.sign-up:hover { text-decoration: underline; }
+.login .notice { min-height: 21px; margin-top: 12px; color: #c4b5fd; }
+
+.login .brand { margin-bottom: 40px; }
+.sign-in:disabled { cursor: wait; opacity: 0.7; }
