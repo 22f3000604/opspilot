@@ -1,6 +1,5 @@
 from sqlalchemy import create_engine, URL
-from sqlalchemy.orm import DeclarativeBase
-
+from sqlalchemy.orm import DeclarativeBase, sessionmaker
 from app.config import settings
 
 
@@ -16,5 +15,17 @@ DATABASE_URL = URL.create(
 engine = create_engine(DATABASE_URL, pool_pre_ping=True)
 
 
+SessionLocal = sessionmaker(bind=engine )
+
+
 class Base(DeclarativeBase):
     pass
+
+
+def get_db():
+    db = SessionLocal()
+
+    try:
+        yield db
+    finally:
+        db.close()
