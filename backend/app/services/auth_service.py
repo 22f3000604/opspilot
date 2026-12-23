@@ -4,8 +4,9 @@ from sqlalchemy.orm import Session
 
 from app.models.user import User
 from app.models.organization import Organization
-from app.schemas.auth import RegisterRequest
-from app.security.password import hash_password
+from app.schemas.auth import RegisterRequest, LoginRequest
+from app.security.password import hash_password, verify_password
+from app.security.jwt import create_access_token
 
 
 class EmailAlreadyExistsError(Exception):
@@ -55,3 +56,31 @@ def register_user(db: Session, data: RegisterRequest) -> User:
         raise
 
     return user
+
+
+class InvalidCredentialsError(Exception):
+    pass
+
+
+DUMMY_HASH = hash_password("dummy-password")
+
+
+def login_user(db: Session, data: LoginRequest) -> str:
+
+    user = db.scalar(
+        select(User).where(User.email == data.email)
+    )
+
+    if not user:
+        verify_password(data.password, DUMMY_HASH)
+        raise InvalidCredentialsError("Invalid email or password")
+
+    if not verify_password(data.password, user.password_hash):
+        raise InvalidCredentialsError("Invalid email or password")
+
+    if not user.is_active:
+        raise InvalidCredentialsError("Invalid email or password")
+
+    token = create_access_token(user.id)
+
+    return token
