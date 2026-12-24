@@ -1,4 +1,4 @@
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
 
@@ -10,7 +10,7 @@ from app.models.user import User
 from app.security.jwt import create_access_token
 
 
-def test_organization_admin_only(db, monkeypatch):
+def test_super_admin_only(db, monkeypatch):
     monkeypatch.setitem(app.dependency_overrides, get_db, lambda: db)
     client = TestClient(app)
     url = "/api/v1/admin/overview"
@@ -25,11 +25,25 @@ def test_organization_admin_only(db, monkeypatch):
         db.add(Application(name=name, organization_id=org.id, base_url="https://example.com"))
     db.flush()
     headers = {"Authorization": f"Bearer {create_access_token(user.id)}"}
+    assert client.get(url, headers=headers).status_code == 403
+    user.role = "super_admin"
+    db.flush()
     result = client.get(url, headers=headers).json()
-    assert result["organization"] == "Local"
-    assert [row["name"] for row in result["members"]] == ["Local"]
-    assert "password_hash" not in result["members"][0]
-    assert [row["name"] for row in result["applications"]] == ["Local"]
+    for key in ("organizations", "members", "applications"):
+        assert {"Local", "Other"} <= {row["name"] for row in result[key]}
+    assert all("password_hash" not in row for row in result["members"])
     user.role = "member"
     db.flush()
     assert client.get(url, headers=headers).status_code == 403
+
+
+def test_signup_cannot_grant_platform_access(db, monkeypatch):
+    monkeypatch.setitem(app.dependency_overrides, get_db, lambda: db)
+    response = TestClient(app).post("/api/v1/auth/register", json={
+        "email": f"{uuid4()}@example.com", "password": "test-password",
+        "name": "Owner", "role": "super_admin", "organization_name": "Demo",
+        "company_url": "https://example.org",
+    })
+    assert response.status_code == 201
+    assert response.json()["role"] == "admin"
+    assert db.get(Organization, UUID(response.json()["organization_id"])).company_url == "https://example.org/"

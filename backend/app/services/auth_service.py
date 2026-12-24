@@ -26,7 +26,8 @@ def register_user(db: Session, data: RegisterRequest) -> User:
 
     try:
         organization = Organization(
-            name=data.organization_name
+            name=data.organization_name,
+            company_url=str(data.company_url) if data.company_url else None,
         )
 
         db.add(organization)

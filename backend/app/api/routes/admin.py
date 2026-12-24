@@ -14,31 +14,28 @@ router = APIRouter(prefix="/admin", tags=["Administration"])
 
 @router.get("/overview")
 def overview(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    if user.role != "admin":
-        raise HTTPException(status_code=403, detail="Administrator access required")
+    if user.role != "super_admin":
+        raise HTTPException(status_code=403, detail="Platform administrator access required")
 
-    org_id = user.organization_id
+    organizations = db.execute(
+        select(Organization.id, Organization.name, Organization.company_url, Organization.created_at)
+        .order_by(Organization.name)
+    ).mappings().all()
     members = db.execute(
-        select(User.id, User.name, User.email, User.role, User.is_active)
-        .where(User.organization_id == org_id)
-        .order_by(User.name)
+        select(User.id, User.organization_id, User.name, User.email, User.role,
+               User.is_active, User.created_at).order_by(User.name)
     ).mappings().all()
     applications = db.execute(
-        select(Application.id, Application.name, Application.base_url, Application.is_active)
-        .where(Application.organization_id == org_id)
-        .order_by(Application.name)
+        select(Application.id, Application.organization_id, Application.name,
+               Application.base_url, Application.is_active).order_by(Application.name)
     ).mappings().all()
     pending = db.execute(
-        select(Invitation.id, Invitation.email, Invitation.expires_at)
-        .where(
-            Invitation.organization_id == org_id,
-            Invitation.accepted_at.is_(None),
-            Invitation.expires_at > func.now(),
-        )
+        select(Invitation.id, Invitation.organization_id, Invitation.email, Invitation.expires_at)
+        .where(Invitation.accepted_at.is_(None), Invitation.expires_at > func.now())
         .order_by(Invitation.expires_at)
     ).mappings().all()
     return {
-        "organization": db.get(Organization, org_id).name,
+        "organizations": organizations,
         "members": members,
         "applications": applications,
         "invitations": pending,
