@@ -4,7 +4,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from app.database import engine
 
-from app.api.routes import admin, auth
+from app.api.routes import admin, applications, auth
 
 
 app = FastAPI(
@@ -15,6 +15,8 @@ app = FastAPI(
 
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(admin.router, prefix="/api/v1")
+app.include_router(applications.router, prefix="/api/v1")
+
 
 @app.get("/")
 def root():
