@@ -26,7 +26,7 @@ function AppRoutes() {
       <Routes>
         {admin && <Route path="/admin" element={<Admin token={session.token} onLogout={() => setSession(null)} />} />}
         <Route path="/dashboard" element={
-          <Dashboard user={session.user} onLogout={() => setSession(null)} />
+          <Dashboard token={session.token} user={session.user} onLogout={() => setSession(null)} />
         } />
         <Route path="*" element={<Navigate to={admin ? "/admin" : "/dashboard"} replace />} />
       </Routes>
