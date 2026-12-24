@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowRight, Building2, Eye, EyeOff, Lock, Mail, UserRound } from 'lucide-react'
+import { ArrowRight, Globe, Building2, Eye, EyeOff, Lock, Mail, UserRound } from 'lucide-react'
 import Brand from '../components/Brand'
 import { login, register, type User } from '../services/auth'
 
@@ -32,7 +32,8 @@ export default function Login({ registering = false, onLogin, notice }: Props) {
         if (name.length < 2 || organization_name.length < 2) {
           throw new Error('Both names must contain at least two characters.')
         }
-        await register({ ...credentials, name, organization_name })
+        const company_url = String(form.get("company_url")).trim() || undefined
+        await register({ ...credentials, name, organization_name, company_url })
         navigate('/login', { replace: true, state: { registered: true } })
       } else {
         onLogin(await login(credentials))
@@ -66,6 +67,11 @@ export default function Login({ registering = false, onLogin, notice }: Props) {
                 <Building2 size={18} aria-hidden="true" />
                 <input id="organization_name" name="organization_name" autoComplete="organization"
                   placeholder="Company or team name" minLength={2} maxLength={100} required />
+              </div>
+              <label htmlFor="company_url">Company website (optional)</label>
+              <div className="field">
+                <Globe size={18} aria-hidden="true" />
+                <input id="company_url" name="company_url" type="url" placeholder="https://example.com" maxLength={2048} />
               </div>
             </>
           )}

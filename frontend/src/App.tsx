@@ -21,7 +21,7 @@ function AppRoutes() {
   }, [session])
 
   if (session) {
-    const admin = session.user.role === "admin"
+    const admin = session.user.role === "super_admin"
     return (
       <Routes>
         {admin && <Route path="/admin" element={<Admin token={session.token} onLogout={() => setSession(null)} />} />}

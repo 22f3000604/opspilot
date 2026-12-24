@@ -7,7 +7,7 @@ export type User = {
 }
 
 type Credentials = { email: string; password: string }
-type Registration = Credentials & { name: string; organization_name: string }
+type Registration = Credentials & { name: string; organization_name: string; company_url?: string }
 
 async function request<T>(path: string, options: RequestInit): Promise<T> {
   // Vite forwards /api requests to FastAPI during development.
@@ -15,7 +15,7 @@ async function request<T>(path: string, options: RequestInit): Promise<T> {
   if (!response.ok) {
     if (response.status === 409) throw new Error('Email already registered. Try signing in.')
     if (response.status === 401) throw new Error('Invalid email or password.')
-    if (response.status === 422) throw new Error('Check your email and the required fields.')
+    if (response.status === 422) throw new Error('Check your email, website URL and required fields.')
     throw new Error('OpsPilot is unavailable. Please try again.')
   }
   return response.json()

@@ -26,7 +26,7 @@ export default function Dashboard({ user, onLogout }: { user: User; onLogout: ()
             Application health and recent incidents will appear here once monitoring starts.
           </p>
         </section>
-        {user.role === "admin" && <Link className="mt-6 inline-block text-sm text-violet-300" to="/admin">Admin dashboard →</Link>}
+        {user.role === "super_admin" && <Link className="mt-6 inline-block text-sm text-violet-300" to="/admin">Admin dashboard →</Link>}
       </main>
     </div>
   )
