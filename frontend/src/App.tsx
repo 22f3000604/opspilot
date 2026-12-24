@@ -1,3 +1,4 @@
+import Admin from './pages/Admin'
 import { useEffect, useState } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import Login from './pages/Login'
@@ -20,12 +21,14 @@ function AppRoutes() {
   }, [session])
 
   if (session) {
+    const admin = session.user.role === "admin"
     return (
       <Routes>
+        {admin && <Route path="/admin" element={<Admin token={session.token} onLogout={() => setSession(null)} />} />}
         <Route path="/dashboard" element={
           <Dashboard user={session.user} onLogout={() => setSession(null)} />
         } />
-        <Route path="*" element={<Navigate to="/dashboard" replace />} />
+        <Route path="*" element={<Navigate to={admin ? "/admin" : "/dashboard"} replace />} />
       </Routes>
     )
   }
