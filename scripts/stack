@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+umask 077
+mkdir -p .local
+if [[ ! -e .local/stack.env ]]; then
+  {
+    echo POSTGRES_DB=verify
+    echo POSTGRES_USER=verify
+    echo POSTGRES_PORT=55439
+    echo POSTGRES_PASSWORD="$(openssl rand -hex 32)"
+    echo JWT_SECRET_KEY="$(openssl rand -hex 32)"
+  } > .local/stack.env
+fi
+env_files=()
+if [[ -f .env ]]; then env_files+=(--env-file .env); fi
+unset POSTGRES_DB POSTGRES_USER POSTGRES_PORT POSTGRES_PASSWORD JWT_SECRET_KEY
+exec docker compose "${env_files[@]}" --env-file .local/stack.env -p opspilotverify \
+  -f docker-compose.yml -f compose.app.yml -f compose.sandbox.yml "$@"

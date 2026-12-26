@@ -15,5 +15,40 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
 
+  collector:
+    image: otel/opentelemetry-collector-contrib:0.128.0
+    command: ["--config=/config.yaml"]
+    volumes: ["./monitoring/collector.yaml:/config.yaml:ro"]
+    ports: ["127.0.0.1:4318:4318"]
+  prometheus:
+    image: prom/prometheus:v3.4.1
+    volumes: ["./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["127.0.0.1:9090:9090"]
+  loki:
+    image: grafana/loki:3.5.1
+    ports: ["127.0.0.1:3100:3100"]
+  tempo:
+    image: grafana/tempo:2.7.2
+    command: ["-config.file=/tempo.yaml"]
+    volumes: ["./monitoring/tempo.yaml:/tempo.yaml:ro"]
+    ports: ["127.0.0.1:3200:3200"]
+  grafana:
+    image: grafana/grafana:12.0.2
+    ports: ["127.0.0.1:3000:3000"]
+    volumes:
+      - ./monitoring/grafana:/etc/grafana/provisioning:ro
+      - ./monitoring/boards:/boards:ro
+      - grafana_data:/var/lib/grafana
+  redis:
+    image: redis:7-alpine
+    ports: ["127.0.0.1:6379:6379"]
+  temporal:
+    image: temporalio/temporal:1.4.1
+    command: ["server", "start-dev", "--ip", "0.0.0.0", "--db-filename", "/tmp/temporal.db"]
+    ports: ["127.0.0.1:7233:7233", "127.0.0.1:8233:8233"]
+    volumes: ["temporal_state:/tmp"]
+
 volumes:
+  temporal_state:
+  grafana_data:
   postgres_data:

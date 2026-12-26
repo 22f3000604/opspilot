@@ -15,3 +15,7 @@ __pycache__/
 # IDE
 .vscode/
 .idea/
+backend/demo.sqlite3*
+backend/portal-demo.sqlite3*
+
+.local/

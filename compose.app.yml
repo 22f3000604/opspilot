@@ -1,0 +1,65 @@
+x-app: &app
+  build: .
+  image: opspilot-local
+  restart: on-failure
+  environment: &environment
+    POSTGRES_HOST: postgres
+    POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB}
+    POSTGRES_PORT: 5432
+    JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY}
+    MONITOR_TARGETS: http://portal:5000/health,http://api:8000/ready
+    PORTAL_HEALTH_URL: http://portal:5000/health
+    OTLP_URL: http://collector:4318
+    PROMETHEUS_URL: http://prometheus:9090
+    LOKI_URL: http://loki:3100
+    TEMPO_URL: http://tempo:3200
+    REDIS_URL: redis://redis:6379/0
+    TEMPORAL_ADDRESS: temporal:7233
+services:
+  postgres:
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 3s
+      retries: 20
+      timeout: 3s
+  migrate:
+    <<: *app
+    restart: "no"
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+  api:
+    <<: *app
+    environment:
+      <<: *environment
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
+      OPENAI_USER_ID: ${OPENAI_USER_ID:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+  scheduler:
+    <<: *app
+    command: ["python","-m","app.worker"]
+    depends_on: [api]
+  workflows:
+    <<: *app
+    command: ["python","-m","app.workflows"]
+    depends_on: [api, temporal]
+  portal:
+    image: opspilot-local
+    build: .
+    working_dir: /home/opspilot
+    command: ["python","/srv/backend/portal.py","/portal/app.py"]
+    environment:
+      OTLP_URL: http://collector:4318
+      PORTAL_BIND: 0.0.0.0
+    ports: ["127.0.0.1:5000:5000"]
+    volumes:
+      - ../Examination-management-application/app.py:/portal/app.py:ro
+      - ../Examination-management-application/templates:/portal/templates:ro
+      - ../Examination-management-application/static:/portal/static:ro

@@ -1,0 +1,11 @@
+*
+!frontend/
+!frontend/**
+!backend/
+!backend/**
+**/.env*
+**/*.sqlite*
+**/__pycache__
+**/.pytest_cache
+frontend/dist
+frontend/node_modules

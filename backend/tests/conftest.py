@@ -14,3 +14,11 @@ def db():
                 yield session
         finally:
             transaction.rollback()
+
+
+@pytest.fixture(autouse=True)
+def isolate_providers(monkeypatch):
+    from app.config import settings
+
+    for field in ("OPENAI_MODEL", "OPENAI_API_KEY", "OPENAI_USER_ID", "OLLAMA_MODEL", "OTLP_URL", "REDIS_URL"):
+        monkeypatch.setattr(settings, field, "")

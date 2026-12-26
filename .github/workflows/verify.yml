@@ -1,0 +1,34 @@
+name: Verify OpsPilot
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      POSTGRES_USER: opspilot
+      POSTGRES_DB: opspilot
+      POSTGRES_PASSWORD: isolated-ci-only
+      POSTGRES_PORT: 5432
+      JWT_SECRET_KEY: isolated-test-key-not-for-deployment
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: opspilot
+          POSTGRES_DB: opspilot
+          POSTGRES_PASSWORD: isolated-ci-only
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pip install -r backend/requirements.txt
+      - run: cd backend && alembic upgrade head && alembic check && python -m pytest -q
+      - run: cd frontend && npm ci && npm run lint && npm run build
+      - run: docker compose -f docker-compose.yml -f compose.app.yml config --quiet

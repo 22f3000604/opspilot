@@ -1,3 +1,4 @@
+import os
 from sqlalchemy import create_engine, URL
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 from app.config import settings
@@ -11,6 +12,9 @@ DATABASE_URL = URL.create(
     port=settings.POSTGRES_PORT,
     database=settings.POSTGRES_DB
 )
+
+if os.getenv("OPSPILOT_LOCAL_DEMO") == "1":
+    DATABASE_URL = URL.create("sqlite", database="demo.sqlite3")
 
 engine = create_engine(DATABASE_URL, pool_pre_ping=True)
 

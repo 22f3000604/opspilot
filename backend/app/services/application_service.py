@@ -1,3 +1,5 @@
+from fastapi import HTTPException
+from app.models.monitoring_check import MonitoringCheck
 from uuid import UUID
 
 from sqlalchemy import select
@@ -48,6 +50,10 @@ def find_application(db: Session, user: User, application_id: UUID) -> Applicati
 
 
 def update_application(db: Session, application: Application, data: ApplicationUpdate):
+    if data.base_url and str(data.base_url) != application.base_url:
+        db.refresh(application, with_for_update=True)
+        if db.scalar(select(MonitoringCheck.id).where(MonitoringCheck.application_id == application.id)):
+            raise HTTPException(409, "Register a separate application to monitor a different URL.")
     for key, value in data.model_dump(exclude_unset=True, mode="json").items():
         setattr(application, key, value)
     db.commit()

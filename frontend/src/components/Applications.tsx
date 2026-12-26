@@ -1,3 +1,4 @@
+import Monitoring from "./Monitoring"
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Blocks, ChevronRight, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { applicationApi, type Application } from '../services/applications'
@@ -124,7 +125,7 @@ export default function Applications({ token, canManage }: { token: string; canM
 
         {mode === 'delete' && selected && <div className="p-6">
           <h3 className="text-lg wrap-anywhere">Delete {selected.name} from OpsPilot?</h3>
-          <p className="my-4 text-zinc-400">This permanently removes the registration. The external service is unaffected.</p>
+          <p className="my-4 text-zinc-400">This permanently removes the registration, monitors, incident history and reviews. The external service is unaffected.</p>
           <div className="flex gap-3">
             <button disabled={busy} className={secondary} onClick={() => setMode('form')}>Cancel</button>
             <button disabled={busy} className="rounded-lg bg-rose-700 px-4 py-2" onClick={() => run(async () => {
@@ -135,7 +136,7 @@ export default function Applications({ token, canManage }: { token: string; canM
           </div>
         </div>}
       </div>
-      {!!items.length && mode === 'list' && <p className="mt-3 text-zinc-400">Enabled shows configuration only. Health checks have not started.</p>}
+      {mode === "list" && <Monitoring token={token} apps={items} manage={canManage} />}
     </section>
   )
 }

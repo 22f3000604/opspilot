@@ -18,6 +18,7 @@ export function applicationApi(token: string) {
     })
     if (response.status === 401) throw new Error('Session expired. Please sign in again.')
     if (response.status === 403) throw new Error('Only organization admins can manage applications.')
+    if (response.status === 409) throw new Error("Register a separate application to monitor a different URL.")
     if (response.status === 404) throw new Error('Application no longer available. Refresh the list.')
     if (response.status === 422) throw new Error('Use a name of 2–100 characters and an HTTP(S) URL without credentials, query or fragment.')
     if (!response.ok) throw new Error('Unable to complete the request. Try again.')

@@ -20,6 +20,9 @@ export default function Dashboard({ token, user, onLogout }: { token: string; us
         <p className="mt-2 text-sm wrap-anywhere text-zinc-400">
           {user.name} · {user.email} · <span className="capitalize">{user.role}</span>
         </p>
+        <details className="mt-3 text-xs text-zinc-400"><summary className="cursor-pointer">Account settings</summary>
+          <p className="mt-2">User ID for API access · <code>{user.id}</code></p>
+        </details>
         <Applications token={token} canManage={user.role === 'admin' || user.role === 'super_admin'} />
         {user.role === "super_admin" && <Link className="mt-6 inline-block text-sm text-violet-300" to="/admin">Admin dashboard →</Link>}
       </main>

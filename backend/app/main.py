@@ -1,10 +1,11 @@
+from app.ui import mount_dashboard
 from fastapi import FastAPI
 from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from app.database import engine
 
-from app.api.routes import admin, applications, auth
+from app.api.routes import admin, applications, auth, monitors
 
 
 app = FastAPI(
@@ -16,6 +17,7 @@ app = FastAPI(
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(admin.router, prefix="/api/v1")
 app.include_router(applications.router, prefix="/api/v1")
+app.include_router(monitors.router, prefix="/api/v1")
 
 
 @app.get("/")
@@ -41,3 +43,6 @@ def readiness_check():
             status_code=503,
             detail="Database unavailable"
         )
+
+
+mount_dashboard(app)

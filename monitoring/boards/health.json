@@ -1,0 +1,9 @@
+{
+  "uid":"opspilot","title":"OpsPilot · Service health","schemaVersion":39,
+  "refresh":"5s","time":{"from":"now-30m","to":"now"},
+  "panels":[
+    {"id":1,"title":"Checks by outcome","type":"timeseries","datasource":{"uid":"prom","type":"prometheus"},"gridPos":{"x":0,"y":0,"w":12,"h":9},"targets":[{"refId":"A","expr":"sum by (outcome) (increase(opspilot_checks_total[2m]))"}]},
+    {"id":2,"title":"Probe p95 (ms)","type":"timeseries","datasource":{"uid":"prom","type":"prometheus"},"gridPos":{"x":12,"y":0,"w":12,"h":9},"targets":[{"refId":"A","expr":"histogram_quantile(0.95, sum by (le) (rate(opspilot_latency_ms_bucket[5m])))"}]},
+    {"id":3,"title":"Health events","type":"logs","datasource":{"uid":"logs","type":"loki"},"gridPos":{"x":0,"y":9,"w":24,"h":11},"targets":[{"refId":"A","expr":"{service_name=~\"opspilot|exam-portal\"}"}]}
+  ]
+}
