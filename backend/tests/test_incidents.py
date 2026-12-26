@@ -42,14 +42,14 @@ def test_incident_lifecycle(db, monkeypatch):
     def generate(url, **options):
         assert "Unavailable" in options["json"]["prompt"]
         assert DATA["base_url"] not in options["json"]["prompt"]
-        return httpx.Response(200, request=httpx.Request("POST", url), json={"response": "Check logs"})
+        return httpx.Response(200, request=httpx.Request("POST", url), json={"response": '{"cause":"connection"}'})
     monkeypatch.setattr(httpx, "post", generate)
     investigate = incidents + "/" + incident["id"] + "/investigate"
     monkeypatch.setattr(settings, "OPENAI_API_KEY", "fake")
     monkeypatch.setattr(settings, "OPENAI_MODEL", "test")
     assert client.post(investigate).status_code == 403
     monkeypatch.setattr(settings, "OPENAI_MODEL", "")
-    assert client.post(investigate).json()["analysis"] == "Check logs"
+    assert client.post(investigate).json()["analysis"].startswith("Cause unconfirmed")
     assert client.get(incidents, headers=outsider).json() == []
     review = incidents + "/" + incident["id"] + "/review/"
     assert client.post(review + "approved", headers=member).status_code == 403
@@ -63,3 +63,70 @@ def test_incident_lifecycle(db, monkeypatch):
     assert client.patch(path, json={"is_enabled": False}).is_success
     assert client.post(path + "/run").status_code == 409
     assert client.delete(path).status_code == 204
+
+
+def test_controlled_restore(db, monkeypatch, tmp_path):
+    from app.services import recovery
+    from app.models import Incident, User
+    from app.workflows import queued
+    from sqlalchemy import select
+    from uuid import UUID
+
+    monkeypatch.setitem(app.dependency_overrides, get_db, lambda: db)
+    url = DATA["base_url"] + "/health"
+    monkeypatch.setattr(settings, "MONITOR_TARGETS", url)
+    monkeypatch.setattr(settings, "PORTAL_HEALTH_URL", url)
+    monkeypatch.setattr(recovery, "MARKER", tmp_path / "offline")
+    org, owner = account(db)
+    operator = db.scalar(select(User).where(User.organization_id == org.id))
+    monkeypatch.setattr(settings, "SANDBOX_ADMIN_ID", str(operator.id))
+    _, other = account(db, org)
+    _, outsider = account(db)
+    client = TestClient(app, headers=owner)
+    app_id = client.post(URL, json=DATA).json()["id"]
+    monitors = "/api/v1/monitors"
+    check = client.post(monitors, json={"application_id": app_id}).json()["id"]
+    path = monitors + "/" + check
+
+    def probe(*args):
+        down = recovery.MARKER.exists()
+        return MonitoringResult(status_code=503 if down else 200, is_healthy=not down,
+                                response_time_ms=10, error_message="503" if down else None)
+
+    monkeypatch.setattr(monitoring, "probe", probe)
+    client.post(path + "/run")
+    assert client.post(path + "/simulate", headers=other).status_code == 403
+    for mode in ("approve", "reject", "changed"):
+        assert client.post(path + "/simulate").is_success
+        client.post(path + "/run")
+        listing = "/api/v1/incidents"
+        row = client.get(listing).json()[0]
+        key = UUID(row["id"])
+        incident = db.get(Incident, key)
+        url = listing + "/" + str(key)
+        assert client.post(url + "/restore").status_code == 409
+        incident.evidence = [incident.evidence[0], dict(incident.evidence[1], signals={"application": recovery.CONNECTION})]
+        db.commit()
+        assert client.get(listing).json()[0]["can_restore"]
+        assert client.post(url + "/restore", headers=other).status_code == 409
+        assert client.post(url + "/restore", headers=outsider).status_code == 404
+        if mode == "reject":
+            assert client.post(url + "/review/rejected").is_success
+            recovery.execute(db, key)
+            assert recovery.MARKER.exists()
+            assert client.post(url + "/reset").is_success
+        else:
+            assert client.post(url + "/restore").status_code == 202
+            assert client.post(url + "/restore").status_code == 409
+            assert recovery.MARKER.exists()
+            assert isinstance(queued(), list)
+            if mode == "changed":
+                recovery.MARKER.write_text("another monitor")
+            recovery.execute(db, key)
+            recovery.execute(db, key)
+            if mode == "changed":
+                assert recovery.MARKER.read_text() == "another monitor"
+                recovery.MARKER.unlink()
+        assert not recovery.MARKER.exists()
+        assert client.post(path + "/run").json()["is_healthy"]
+        assert client.get(listing).json()[0]["resolved_at"]

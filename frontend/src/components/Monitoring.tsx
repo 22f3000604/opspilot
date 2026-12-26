@@ -5,11 +5,12 @@ type Sample = { checked_at: string; is_healthy: boolean; response_time_ms: numbe
 type Monitor = {
   check: { id: string; application_id: string; endpoint: string; interval_seconds: number; is_enabled: boolean }
   results: Sample[]
+  sandbox: boolean
   allowed: boolean
 }
 type Incident = {
-  id: string; target: string; started_at: string; resolved_at?: string
-  evidence: { id: string; at: string; error: string; ms: number; trace_id?: string; signals?: Record<string,string> }[]
+  simulated?: boolean; can_restore?: boolean; id: string; target: string; started_at: string; resolved_at?: string
+  evidence: { id: string; at: string; error: string; ms: number; trace_id?: string; signals?: Record<string,string>; recovery?: string; action_at?: string }[]
   recommendation: string; analysis?: string; decision?: string; reviewed_at: string; reviewer: string
 }
 
@@ -88,7 +89,7 @@ export default function Monitoring({ apps, token, manage }: { apps: Application[
         <label className="grid gap-2">Interval (s)<input className={field + ' w-24'} name="interval_seconds" type="number" min="5" max="86400" required defaultValue="30" /></label>
         <button className="rounded-lg bg-violet-600 px-4 py-2.5 hover:bg-violet-500">Add monitor</button>
       </form>}
-    {rows.map(({check: c, results, allowed}) => {
+    {rows.map(({check: c, results, allowed, sandbox}) => {
       const app = apps.find(a => a.id === c.application_id)
       const path = 'monitors/' + c.id
       const last = results[0]
@@ -102,6 +103,9 @@ export default function Monitoring({ apps, token, manage }: { apps: Application[
               {last && ' · ' + last.response_time_ms + ' ms · ' + date(last.checked_at)}</p>
           </div>
           {manage && <div className="flex flex-wrap gap-2">
+            {sandbox && last?.is_healthy && <button className={button} onClick={() =>
+              confirm('Interrupt SQLite access for everyone using the shared demo portal?') && act(path + '/simulate')
+            }>Simulate database outage</button>}
             <button className={button} disabled={paused || !allowed} onClick={() => act(path + '/run')}>Run now</button>
             <button className={button} onClick={() => act(path, 'PATCH', {is_enabled: !c.is_enabled})}>{c.is_enabled ? 'Pause' : 'Resume'}</button>
             <button className={button} onClick={() => confirm('Delete this monitor and all its results and incidents?') && act(path, 'DELETE')}>Delete</button>
@@ -114,27 +118,68 @@ export default function Monitoring({ apps, token, manage }: { apps: Application[
     })}
     <h2 className="pt-5 text-xl font-semibold">Incidents · {issues.filter(i => !i.resolved_at).length} open</h2>
     {!issues.length && <p className="text-zinc-400">Two consecutive failed checks open an incident. A successful check resolves it.</p>}
-    {issues.map(i => <details key={i.id} className="rounded-xl border border-zinc-800 p-5 wrap-anywhere">
+    {issues.map(i => {
+      const sample = i.evidence[1]
+      const signals = sample.signals
+      const action = sample.recovery
+      const path = 'incidents/' + i.id
+      return <details key={i.id} className="rounded-xl border border-zinc-800 p-5 wrap-anywhere">
       <summary className="cursor-pointer">
         <span className={i.resolved_at ? 'text-emerald-300' : 'text-rose-300'}>{i.resolved_at ? 'Resolved' : 'Open'}</span> · {i.target} · {date(i.started_at)}
       </summary>
       <div className="mt-4 space-y-3">
-        {i.evidence.map(e => <p key={e.id} title={e.id} className="text-zinc-400">{date(e.at)} · {e.error} · {e.ms} ms</p>)}
-        {i.evidence[1]?.trace_id && <div className="space-y-2 rounded-lg bg-zinc-950 p-4">
-          <p>Tempo trace · <code>{i.evidence[1].trace_id}</code></p>
-          {Object.entries(i.evidence[1].signals ?? {}).map(([k,v]) =>
-            <p key={k}><span className="capitalize text-violet-300">{k}</span> · {v}</p>)}
-          {manage && <button className={button} onClick={() => act('incidents/' + i.id + '/diagnostics')}>Refresh telemetry</button>}
-        </div>}
-        <p>Suggested check · {i.recommendation}</p>
-        {i.analysis ? <p className="whitespace-pre-wrap text-violet-200">AI hypothesis · {i.analysis}</p> :
-          manage && info.ai && <button className={button} onClick={() => { if (!info.cloud || confirm("Send probe errors, timings and signal summaries to OpenAI for one billed analysis?")) act('incidents/' + i.id + '/investigate') }}>{info.cloud ? 'Analyze with OpenAI · billed API call' : 'Investigate with local AI'}</button>}
-        {i.decision ? <p>Dry run {i.decision} by {i.reviewer} · {date(i.reviewed_at)}</p> : manage && !i.resolved_at &&
-          <div className="flex flex-wrap items-center gap-2">Review only · no service changes
-            {['approved','rejected'].map(d => <button key={d} className={button} onClick={() => act('incidents/' + i.id + '/review/' + d)}>{d === 'approved' ? 'Approve' : 'Reject'}</button>)}
+        <section className="space-y-2 rounded-xl border border-violet-400/20 bg-violet-500/5 p-4">
+          <h3 className="font-semibold text-violet-200">Investigation</h3>
+          <p>{signals?.application ?? (sample.trace_id && !signals ? 'Collecting metrics, logs and traces…' : sample.error)}</p>
+          <div className="grid gap-2 sm:grid-cols-3">
+            {Object.entries(signals ?? {}).filter(([k]) => k !== 'application').map(([k,v]) =>
+              <div key={k} className="rounded-lg bg-zinc-950 p-3 text-sm text-zinc-300">
+                <p className="mb-1 font-medium text-white capitalize">{k}</p>{v}
+              </div>)}
+          </div>
+          {i.analysis && <div className="border-t border-violet-400/20 pt-3">
+            <h4 className="mb-1 text-sm font-medium text-violet-300">Assessment</h4>
+            <p className="whitespace-pre-wrap">{i.analysis.replace(/^#+\s*/gm, '').replaceAll('**', '')}</p>
           </div>}
+          {manage && !i.analysis && info.ai && <button className={button} disabled={!!sample.trace_id && !signals}
+            onClick={() => { if (!info.cloud || confirm("Send probe errors, timings and signal summaries to OpenAI for one billed analysis?")) act(path + '/investigate') }}>
+            {info.cloud ? 'Analyze with OpenAI · billed API call' : 'Investigate with local AI'}</button>}
+        </section>
+        <details className="space-y-2 text-sm text-zinc-300">
+          <summary className="cursor-pointer">Probe history and trace</summary>
+          {i.evidence.map(e => <p key={e.id}>{date(e.at)} · {e.error} · {e.ms} ms</p>)}
+          {sample.trace_id && <p>Tempo trace · <code>{sample.trace_id}</code></p>}
+          {manage && sample.trace_id && <button className={button} onClick={() => act(path + '/diagnostics')}>Refresh telemetry</button>}
+        </details>
+        {i.decision ? <div className="rounded-lg bg-zinc-900 p-4">
+          <p>{action && action !== 'manual' ? 'Sandbox recovery' : 'Review'} {i.decision} · {date(i.reviewed_at)}</p>
+          <p className="text-sm text-zinc-400">Reviewer · {i.reviewer}</p>
+          {action && <p role="status" className="mt-2 text-violet-200">
+            {action === 'queued' ? 'Waiting for Temporal' : action === 'skipped' ? 'Skipped because the simulation changed' :
+              i.resolved_at ? 'Simulation cleared' : 'Simulation cleared · awaiting a healthy check'}
+            {sample.action_at && ' · ' + date(sample.action_at)}</p>}
+        </div> : manage && !i.resolved_at && (i.can_restore ?
+          <div className="space-y-3 rounded-xl border border-zinc-700 p-4">
+            <h3 className="font-semibold">Restore demo database access</h3>
+            <p className="text-zinc-300">Temporal will clear this simulated outage and check /health. Your portal data stays intact.</p>
+            <div className="flex flex-wrap gap-2">
+              <button className="rounded-lg bg-violet-600 px-4 py-2 hover:bg-violet-500" onClick={() =>
+                confirm('Restore SQLite access for the shared demo portal now?') && act(path + '/restore')}>Approve and restore</button>
+              <button className={button} onClick={() => confirm('Leave the outage active? Manual recovery will be required.') && act(path + '/review/rejected')}>Reject</button>
+            </div>
+          </div> : <div className="space-y-2">
+            <p className="text-zinc-300">Suggested check · {i.recommendation}</p>
+            {i.simulated && <p>Waiting for a matching portal log. Refresh telemetry under Probe history and trace.</p>}
+            {(!sample.trace_id || signals) && <div className="flex flex-wrap items-center gap-2">
+              Review only · no service changes
+              {!i.simulated && <button className={button} onClick={() => act(path + '/review/approved')}>Approve suggestion</button>}
+              <button className={button} onClick={() => act(path + '/review/rejected')}>Reject</button>
+            </div>}
+          </div>)}
+        {manage && !i.resolved_at && i.decision === 'rejected' && i.simulated &&
+          <button className={button} onClick={() => confirm('End this test and restore the shared portal manually?') && act(path + '/reset')}>End simulation manually</button>}
         {i.resolved_at && <p>Recovery verified · {date(i.resolved_at)}</p>}
       </div>
-    </details>)}
+    </details>})}
   </fieldset>
 }

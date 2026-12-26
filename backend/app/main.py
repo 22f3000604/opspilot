@@ -1,6 +1,6 @@
 from app.ui import mount_dashboard
-from fastapi import FastAPI
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import RedirectResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from app.database import engine
@@ -21,7 +21,9 @@ app.include_router(monitors.router, prefix="/api/v1")
 
 
 @app.get("/")
-def root():
+def root(request: Request):
+    if "text/html" in request.headers.get("accept", "") and dashboard_enabled:
+        return RedirectResponse("/login")
     return {"message": "Welcome to OpsPilot"}
 
 
@@ -45,4 +47,4 @@ def readiness_check():
         )
 
 
-mount_dashboard(app)
+dashboard_enabled = mount_dashboard(app)

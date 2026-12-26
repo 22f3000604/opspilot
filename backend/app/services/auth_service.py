@@ -1,3 +1,5 @@
+import sqlite3
+
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -48,7 +50,11 @@ def register_user(db: Session, data: RegisterRequest) -> User:
     except IntegrityError as exc:
         db.rollback()
         diag = getattr(exc.orig, "diag", None)
-        if getattr(diag, "constraint_name", None) == "users_email_key":
+        sqlite_duplicate = (
+            isinstance(exc.orig, sqlite3.IntegrityError)
+            and str(exc.orig) == "UNIQUE constraint failed: users.email"
+        )
+        if getattr(diag, "constraint_name", None) == "users_email_key" or sqlite_duplicate:
             raise EmailAlreadyExistsError("Email already registered") from exc
         raise
 

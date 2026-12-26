@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from time import monotonic
 
-from flask import g, request
+from flask import g, request, got_request_exception
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from app.telemetry import observed
 
@@ -21,12 +21,34 @@ def launch(source):
     spec.loader.exec_module(module)
     portal = module.app
 
+    if os.getenv("PORTAL_SIMULATE_DB") == "1":
+        connect = module.get_db
+        marker = Path("/tmp/portal-db-offline")
+
+        def simulated_connection():
+            if marker.exists() or Path("/sandbox/offline").exists():
+                raise sqlite3.OperationalError("Simulated database outage")
+            return connect()
+
+        module.get_db = simulated_connection
+
+    @got_request_exception.connect_via(portal)
+    def record_exception(sender, exception, **kwargs):
+        if hasattr(g, "event"):
+            g.event["error_type"] = "sqlite_error" if isinstance(exception, sqlite3.Error) else "application_error"
+
     @portal.get("/health")
     def health():
         try:
-            module.get_db().execute("SELECT 1 FROM users LIMIT 1").fetchone()
+            db = module.get_db()
+        except sqlite3.Error:
+            g.event["error_type"] = "sqlite_connection"
+            return {"status": "unavailable"}, 503
+        try:
+            db.execute("SELECT 1 FROM users LIMIT 1").fetchone()
             return {"status": "ready"}
         except sqlite3.Error:
+            g.event["error_type"] = "sqlite_query"
             return {"status": "unavailable"}, 503
 
     @portal.before_request

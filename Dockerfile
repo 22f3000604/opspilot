@@ -8,7 +8,7 @@ RUN npm run build
 FROM python:3.14-slim
 WORKDIR /srv/backend
 COPY backend/requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt && useradd -m opspilot
+RUN pip install --no-cache-dir -r requirements.txt && useradd -m opspilot && install -d -o opspilot -g opspilot /sandbox
 COPY backend/ ./
 COPY --from=ui /frontend/dist /srv/frontend/dist
 USER opspilot

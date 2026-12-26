@@ -1,3 +1,26 @@
 services:
+  ollama:
+    image: ollama/ollama:latest
+    profiles: [local-ai]
+    volumes: ["ollama_data:/root/.ollama"]
+    environment:
+      OLLAMA_NUM_PARALLEL: "1"
+  workflows:
+    volumes: ["controls:/sandbox"]
+    environment:
+      SANDBOX_ADMIN_ID: ${SANDBOX_ADMIN_ID:-}
+  api:
+    volumes: ["controls:/sandbox"]
+    environment:
+      SANDBOX_ADMIN_ID: ${SANDBOX_ADMIN_ID:-}
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-}
+  portal:
+    volumes: ["controls:/sandbox:ro"]
+    environment:
+      PORTAL_SIMULATE_DB: "1"
   postgres:
     container_name: opspilotverify-postgres
+volumes:
+  controls:
+  ollama_data:

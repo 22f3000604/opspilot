@@ -6,7 +6,7 @@ from fastapi.staticfiles import StaticFiles
 def mount_dashboard(app):
     dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
     if not (dist / "index.html").exists():
-        return
+        return False
     app.mount("/assets", StaticFiles(directory=dist / "assets"))
 
     @app.get("/login", include_in_schema=False)
@@ -15,3 +15,5 @@ def mount_dashboard(app):
     @app.get("/admin", include_in_schema=False)
     def dashboard():
         return FileResponse(dist / "index.html")
+
+    return True

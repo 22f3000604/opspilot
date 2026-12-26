@@ -4,8 +4,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    SANDBOX_ADMIN_ID: str = ""
     MONITOR_TARGETS: str = "http://127.0.0.1:8100/health"
     OLLAMA_MODEL: str = ""
+    OLLAMA_URL: str = "http://127.0.0.1:11434"
     OPENAI_API_KEY: str = ""
     OPENAI_MODEL: str = ""
     OPENAI_USER_ID: str = ""

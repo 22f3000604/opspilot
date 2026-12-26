@@ -95,3 +95,49 @@ def test_portal_rules(monkeypatch):
     assert "2500 ms" in portal_rule(settings.PORTAL_HEALTH_URL)
     rows.clear()
     assert portal_rule(settings.PORTAL_HEALTH_URL) is None
+
+
+def test_local_ollama(monkeypatch):
+    monkeypatch.setattr(settings, "OLLAMA_URL", "http://ollama:11434/")
+    monkeypatch.setattr(settings, "OLLAMA_MODEL", "local-test")
+
+    def post(url, **kwargs):
+        assert url == "http://ollama:11434/api/generate"
+        assert kwargs["json"]["model"] == "local-test"
+        assert kwargs["json"]["keep_alive"] == 0
+        assert "headers" not in kwargs
+        return httpx.Response(200, request=httpx.Request("POST", url), json={"response": '{"cause":"connection"}'})
+
+    monkeypatch.setattr(httpx, "post", post)
+    assert generate([{"error": "503", "ms": 12}] * 2, {}).startswith("Cause unconfirmed")
+
+
+def test_portal_logs_require_matching_trace_and_fixed_category(monkeypatch):
+    import json
+    monkeypatch.setattr(settings, "OTLP_URL", "local")
+    trace_id = "a" * 32
+    incident = SimpleNamespace(id=uuid4(), check_id=uuid4(), target=settings.PORTAL_HEALTH_URL,
+                               started_at=datetime.now(UTC), evidence=[{}, {"trace_id": trace_id}])
+    rows = []
+
+    async def get(self, url, params):
+        if "exam-portal" in params.get("query", ""):
+            assert trace_id in params["query"]
+            result = [{"values": rows}]
+        else:
+            result = []
+        return httpx.Response(200, request=httpx.Request("GET", url),
+                              json={"data": {"result": result}, "batches": []})
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", get)
+    event = dict(trace_id=trace_id, monitor="health", source="exam-portal", outcome="failure",
+                 error_type="sqlite_connection", message="private text")
+    rows.extend([["1", "private text"], ["2", json.dumps(dict(event, trace_id="b"*32))],
+                 ["3", json.dumps(dict(event, error_type="private text"))]])
+    assert diagnostics(incident)["signals"]["application"] == "No matching portal error recorded"
+    rows.append(["4", json.dumps(event)])
+    signals = diagnostics(incident)["signals"]
+    assert "SQLite database connection" in signals["application"]
+    assert "private text" not in str(signals)
+    incident.target = "http://other/health"
+    assert "application" not in diagnostics(incident)["signals"]

@@ -1,4 +1,5 @@
 """Export only fixed labels, opaque monitor IDs and numeric status/latency."""
+import json
 from contextlib import contextmanager
 from functools import lru_cache
 from time import time_ns
@@ -49,5 +50,10 @@ def observed(url, service, key, context=None):
         span.set_attributes({**labels, "http.response.status_code": event["code"]})
         if not event["ok"]:
             span.set_status(trace.StatusCode.ERROR)
-        logger.emit(timestamp=time_ns(), body=f"{key} {outcome} HTTP {event['code']} {event['trace_id']}",
-                    attributes=labels)
+        body = f"{key} {outcome} HTTP {event['code']} {event['trace_id']}"
+        if "error_type" in event:
+            # Only fixed categories, never exception messages, SQL or request data.
+            span.set_attribute("error.type", event["error_type"])
+            body = json.dumps({**labels, "trace_id": event["trace_id"], "code": event["code"],
+                               "error_type": event["error_type"]})
+        logger.emit(timestamp=time_ns(), body=body, attributes=labels)

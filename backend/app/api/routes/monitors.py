@@ -11,7 +11,7 @@ from app.api.routes.applications import CurrentUser, Database, require_manager
 from app.config import settings
 from app.services.investigation import cloud, diagnostics
 from app.models import Application, Incident, MonitoringCheck as Check
-from app.services import monitoring as service
+from app.services import monitoring as service, recovery
 
 router = APIRouter(tags=["Monitoring"])
 admin = [Depends(require_manager)]
@@ -72,7 +72,8 @@ def info(user: CurrentUser):
 @router.get("/monitors")
 def monitors(db: Database, user: CurrentUser):
     rows = db.scalars(scoped(Check, user).order_by(Check.created_at.desc())).all()
-    return [dict(check=row, results=service.recent(db, row),
+    return [dict(check=row, sandbox=recovery.eligible(row, db.get(Application, row.application_id), user),
+                 results=service.recent(db, row),
                  allowed=service.allowed(service.target(db.get(Application, row.application_id), row)))
             for row in rows]
 
@@ -101,10 +102,36 @@ def run(key: UUID, db: Database, user: CurrentUser):
     return result
 
 
+@router.post("/monitors/{key}/simulate", dependencies=admin)
+def simulate(key: UUID, db: Database, user: CurrentUser):
+    check = locked(db, user, Check, key)
+    app = db.get(Application, check.application_id)
+    if not recovery.eligible(check, app, user):
+        raise HTTPException(403, "Sandbox control unavailable")
+    last = service.recent(db, check, 1)
+    if not last or not last[0].is_healthy or db.scalar(select(Incident.id).where(
+            Incident.check_id == key, Incident.resolved_at.is_(None))):
+        raise HTTPException(409, "Wait for a healthy check before testing.")
+    try:
+        with recovery.MARKER.open("x") as marker:
+            marker.write(str(key))
+    except FileExistsError:
+        raise HTTPException(409, "A simulation is already running.")
+    service.run_check(db, check, app)
+    return {"simulated": True}
+
+
 @router.get("/incidents")
 def incidents(db: Database, user: CurrentUser):
-    return db.scalars(scoped(Incident, user).order_by(
+    rows = db.scalars(scoped(Incident, user).order_by(
         Incident.resolved_at.is_not(None), Incident.started_at.desc())).all()
+    for row in rows:
+        if not row.resolved_at and recovery.authorized(user):
+            check = db.get(Check, row.check_id)
+            app = db.get(Application, check.application_id)
+            row.simulated = recovery.eligible(check, app, user) and recovery.matches(check, row)
+            row.can_restore = not row.decision and recovery.ready(row, check, app, user)
+    return rows
 
 
 @router.post("/incidents/{key}/investigate", dependencies=admin)
@@ -125,6 +152,34 @@ def investigate(key: UUID, db: Database, user: CurrentUser):
     db.commit()
     db.refresh(incident)
     return incident
+
+
+@router.post("/incidents/{key}/reset", dependencies=admin)
+def reset(key: UUID, db: Database, user: CurrentUser):
+    incident = locked(db, user, Incident, key)
+    check = db.get(Check, incident.check_id)
+    if (incident.resolved_at or incident.decision != "rejected"
+            or not recovery.eligible(check, db.get(Application, check.application_id), user)
+            or not recovery.matches(check, incident)):
+        raise HTTPException(409, "Manual reset unavailable")
+    recovery.MARKER.unlink()
+    recovery.record(incident, "manual")
+    db.commit()
+    return {"recovery": "manual"}
+
+
+@router.post("/incidents/{key}/restore", dependencies=admin, status_code=202)
+def restore(key: UUID, db: Database, user: CurrentUser):
+    incident = locked(db, user, Incident, key)
+    check = db.get(Check, incident.check_id)
+    if incident.decision or not recovery.ready(incident, check, db.get(Application, check.application_id), user):
+        raise HTTPException(409, "This incident has no eligible sandbox recovery.")
+    incident.decision = "approved"
+    incident.reviewer = user.id
+    incident.reviewed_at = datetime.now(UTC)
+    recovery.record(incident, "queued")
+    db.commit()
+    return {"recovery": "queued"}
 
 
 @router.post("/incidents/{key}/review/{decision}", dependencies=admin)

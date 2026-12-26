@@ -1,6 +1,7 @@
 """Read-only per-incident tools. Callers must authorize the incident before entry."""
 import asyncio
 import json
+import re
 from datetime import UTC
 from typing import TypedDict
 
@@ -11,6 +12,7 @@ from mcp.shared.memory import create_connected_server_and_client_session
 from redis import Redis, RedisError
 
 from app.config import settings
+from app.services.recovery import CONNECTION
 
 
 def cloud():
@@ -43,6 +45,31 @@ def tools_for(incident):
                            start=(timestamp-300)*10**9, end=(timestamp+2)*10**9, limit=100)
         lines = [line for row in body["data"]["result"] for _, line in row["values"]]
         return f"Failure events in 5m (limit 100): {len(lines)}"
+
+    @tools.tool()
+    async def application() -> str:
+        body = await fetch(settings.LOKI_URL + "/loki/api/v1/query_range",
+                           query='{service_name="exam-portal"} |= "' + trace_id + '"',
+                           start=(timestamp-60)*10**9, end=(timestamp+2)*10**9, limit=20)
+        descriptions = {
+            "sqlite_connection": CONNECTION,
+            "sqlite_query": "Portal connected to SQLite but the health query failed.",
+            "sqlite_error": "Unhandled SQLite error in the portal.",
+            "application_error": "Unhandled application error in the portal.",
+        }
+        for row in body["data"]["result"]:
+            for _, line in row["values"]:
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if (isinstance(event, dict) and event.get("trace_id") == trace_id
+                        and event.get("monitor") == "health" and event.get("source") == "exam-portal"
+                        and event.get("outcome") == "failure"):
+                    description = descriptions.get(str(event.get("error_type")))
+                    if description:
+                        return description
+        return "No matching portal error recorded"
 
     @tools.tool()
     async def traces() -> str:
@@ -80,11 +107,33 @@ def generate(evidence, signals):
         report = " ".join(part["text"] for item in data["output"] for part in item.get("content", [])
                           if part["type"] == "output_text")
     else:
-        response = httpx.post("http://127.0.0.1:11434/api/generate", timeout=30, trust_env=False,
-                              json={"model": settings.OLLAMA_MODEL, "stream": False,
-                                    "options": {"num_predict": 180}, "prompt": prompt})
+        categories = {
+            "connection": (CONNECTION, "Verify SQLite access and repeat the health check."),
+            "query": ("Portal connected to SQLite but the health query failed.",
+                      "Check the users table and schema migrations."),
+            "database": ("Unhandled SQLite error in the portal.", "Inspect SQLite errors for the failing request."),
+            "application": ("Unhandled application error in the portal.", "Inspect the failing request in the portal logs."),
+        }
+        options = [*categories, "unknown"]
+        schema = {"type": "object", "properties": {"cause": {"type": "string", "enum": options}},
+                  "required": ["cause"], "additionalProperties": False}
+        instruction = ("Classify this incident once. Choose connection for failed SQLite access, query for a "
+                       "failed health query, database for other SQLite errors, application for an unhandled "
+                       "application error. Choose unknown without direct evidence. ")
+        response = httpx.post(settings.OLLAMA_URL.rstrip("/") + "/api/generate", timeout=90, trust_env=False,
+                              json={"model": settings.OLLAMA_MODEL, "stream": False, "keep_alive": 0,
+                                    "format": schema,
+                                    "options": {"num_predict": 48, "num_ctx": 2048, "temperature": 0},
+                                    "prompt": instruction + json.dumps({"checks": samples, "signals": signals})})
         response.raise_for_status()
-        report = response.json()["response"]
+        choice = json.loads(response.json()["response"])["cause"]
+        matched = next((k for k, (fact, _) in categories.items() if fact == signals.get("application")), None)
+        if matched:
+            fact, step = categories[matched]
+            basis = "Local AI and portal log agree" if choice == matched else "Portal log only"
+            report = f"{fact} {step} {basis}."
+        else:
+            report = "Cause unconfirmed. Compare the failed request with portal logs and dependency health."
     if not report.strip():
         raise ValueError("Empty response")
     return report.strip()[:1500]
@@ -98,11 +147,15 @@ async def collect(incident):
             result = await session.call_tool(name, {})
             return name, "Unavailable" if result.isError else result.content[0].text
 
-        return dict(await asyncio.gather(*(read(n) for n in ("metrics", "logs", "traces"))))
+        names = ["metrics", "logs", "traces"]
+        if (getattr(incident, "target", None) == settings.PORTAL_HEALTH_URL
+                and re.fullmatch("[0-9a-f]{32}", incident.evidence[-1].get("trace_id") or "")):
+            names.append("application")
+        return dict(await asyncio.gather(*(read(n) for n in names)))
 
 
 def diagnostics(incident, analyze=False):
-    key = "signals:" + str(incident.id)
+    key = "signals:v2:" + str(incident.id)
 
     def retrieve(state):
         cache = None
@@ -115,7 +168,10 @@ def diagnostics(incident, analyze=False):
             except RedisError:
                 cache = None
         signals = asyncio.run(collect(incident))
-        if cache and signals and "Unavailable" not in signals.values():
+        saved = incident.evidence[-1].get("signals", {})
+        if saved.get("application") and signals.get("application") in (None, "Unavailable", "No matching portal error recorded"):
+            signals["application"] = saved["application"]
+        if cache and signals and not {"Unavailable", "No matching portal error recorded"}.intersection(signals.values()):
             try:
                 cache.setex(key, 60, json.dumps(signals))
             except RedisError:

@@ -1,14 +1,20 @@
 """Read-only check for the local compose deployment. Run after a few monitored requests."""
 import asyncio
+import os
 import sys
+from pathlib import Path
 
 import httpx
+from dotenv import dotenv_values
 from redis import Redis
 from temporalio.client import Client
 
 
 def check_stack():
     failures = []
+    local = dotenv_values(Path(__file__).resolve().parents[1] / ".local/stack.env")
+    api_port = int(os.getenv("API_HOST_PORT") or local.get("API_HOST_PORT") or 8000)
+    portal_port = int(os.getenv("PORTAL_HOST_PORT") or local.get("PORTAL_HOST_PORT") or 5000)
 
     def check(name, operation):
         try:
@@ -24,9 +30,9 @@ def check_stack():
         def get(port, path, **params):
             return client.get(f"http://127.0.0.1:{port}/{path}", params=params).raise_for_status()
 
-        check("API and database", lambda: get(8000, "ready").json()["status"] == "ready")
-        check("React", lambda: "OpsPilot" in get(8000, "login").text)
-        check("Flask and SQLite", lambda: get(5000, "health").json()["status"] == "ready")
+        check("API and database", lambda: get(api_port, "ready").json()["status"] == "ready")
+        check("React", lambda: "OpsPilot" in get(api_port, "login").text)
+        check("Flask and SQLite", lambda: get(portal_port, "health").json()["status"] == "ready")
         check("Grafana", lambda: get(3000, "api/health").json()["database"] == "ok")
         check("Prometheus metrics", lambda: get(9090, "api/v1/query",
               query="opspilot_checks_total").json()["data"]["result"])
